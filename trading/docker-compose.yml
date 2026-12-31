@@ -69,21 +69,21 @@ services:
     # long `#` block there trips compose's command-line validation with
     # "invalid command line string". Comments belong above, never inside.
     #
-    # HF2_ewoM2 is NASOSv4Active with one change: the regime gate drops from
-    # EWO > 0 to EWO > -2, so a mildly falling 5m trend no longer blocks entries
-    # entirely (in early November every pair sat below zero, so nothing could
-    # fire at any dip depth). Combined with the faster exit in user_data/
-    # config.json (take at +1.0%, trail 0.2%), measured over 20 pairs and
-    # 2026-09-01 .. 2026-11-03:
-    #   NASOSv4Active, old exit : 270 trades, +20.4%, drawdown 7.03%
-    #   HF2_ewoM2,    old exit : 301 trades, +20.0%, drawdown 8.72%
-    #   NASOSv4Active, fast exit: 326 trades, +17.1%, drawdown 3.68%
-    #   HF2_ewoM2,    fast exit: 412 trades, +18.1%, drawdown 6.24%
-    # Loosening the entry dip instead was a trap: 0.992 gave 371 trades but only
-    # +5.7% with 18% drawdown. Dry run; switching back is one word below.
+    # HF2_ewo0 is HF2_ewoM2 with the regime gate back at EWO > 0: it only buys a
+    # dip while the 5m EMA50 sits above the EMA200. The relaxed gate of round
+    # two (EWO > -2) bought dips in a falling market, and that is what lost the
+    # dry-run money: 159 live trades, 15 of them hit the -15% stop (Nov 2026:
+    # -115 USDT, fees 31.73 USDT). On the same exit, 20 pairs:
+    #   2026-09-01..2026-11-03  HF2_ewoM2 413 trades +17.96% dd 6.33%
+    #                           HF2_ewo0 326 trades +17.46% dd 3.35%
+    #   2026-11-03..2026-12-31  HF2_ewoM2 181 trades -5.24%  dd 13.14%
+    #                           HF2_ewo0 104 trades +4.90%  dd 2.32%
+    # A BTC 1h EMA filter (R5Regime.py) also came out positive out of sample
+    # (+1.45% / +2.24%) but with half as many trades as HF2_ewo0.
+    # Dry run only. Switching back is one word below.
     command: >
       trade
       --logfile /freqtrade/user_data/logs/freqtrade.log
       --db-url sqlite:////freqtrade/user_data/tradesv3.sqlite
       --config /freqtrade/user_data/config.json
-      --strategy HF2_ewoM2
+      --strategy HF2_ewo0

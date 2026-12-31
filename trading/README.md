@@ -670,6 +670,60 @@ Operational findings from the audit, all fixed or recorded:
   somewhat worse than the table above. That gap is recorded here rather than
   papered over with an unmeasured change.
 
+### Round five: what live (dry-run) money actually did, and the fix
+
+**No real money was traded.** The running container has `dry_run: true` and empty
+`exchange.key`/`secret` (0 bytes each), and the API reports `runmode: dry_run`.
+The trading database is `tradesv3.sqlite`, so the bot is a dry run that keeps a
+real database. The −81 USDT below is simulated (wallet history: 1000 -> 918.70).
+
+Live dry-run, 2026-10-30 .. 2026-12-30, `HF2_ewoM2`, 159 closed trades:
+
+| Measure | Value |
+|---|---|
+| Net realised PnL | **−81.30 USDT** (−8.21% of the 1000 wallet) |
+| Fees paid | 31.73 USDT (0.2% round trip; the loss before fees is −49.57) |
+| Win rate | 90.6% (144 / 159) |
+| Avg win / avg loss | +1.03 / −15.30 USDT |
+| Exits | 139 trailing stop (+137.88), 5 ROI (+10.38), **15 stop-loss (−229.55)** |
+| Hold time | median 93 min, mean 22h, max 9.8 days |
+| Entries | 3.88 per active day, 41 active days |
+| Month split | Nov −115.25 (82 trades), Dec +32.21 (76 trades) |
+| Max drawdown | 13.8% |
+| Biggest loss | INJ/USDT −15.97 (12-04), DOGE/USDT −15.64 (held 9 days) |
+
+Cause: the exit structure is +1.0% versus −15%. It needs a 94-96% win rate to
+break even, and live delivered 90.6%. The 15 stops came almost all in the
+November and early-December downtrend (BTC 76k -> 48.8k). Fees are 0.2% of a
+1% win: 20% of the edge goes to the exchange on every trade.
+
+The out-of-sample backtest reproduces the loss, so this is the strategy, not a
+deploy bug: refreshed data (all 20 pairs 5m and 1h to 2026-12-31 06:00),
+2026-11-03 .. 2026-12-31, same exit, one lever per row:
+
+| Variant | Trades | Profit | Drawdown |
+|---|---|---|---|
+| Deployed (HF2_ewoM2, control) | 181 | −5.24% | 13.14% |
+| stoploss −8% | 229 | −6.43% | 12.65% |
+| stoploss −5% | 261 | −5.43% | 10.03% |
+| trail 2% / 0.5%, ROI 10% | 133 | −12.62% | 22.62% |
+| trail 3% / 0.8%, ROI 10% | 107 | −24.11% | 33.36% |
+| stop −8% + trail 2% | 191 | −15.16% | 24.91% |
+| BTC 1h EMA50 filter (`HF_btc50`) | 44 | +1.45% | 2.85% |
+| BTC 1h EMA200 filter (`HF_btc200`) | 21 | +2.24% | 0.00% |
+| **HF2_ewo0 (EWO > 0 gate, deployed)** | **104** | **+4.90%** | **2.32%** |
+
+Every stop and exit variant is worse. Only blocking entries in a falling market
+helps. `HF2_ewo0` is the simplest of those (no new code, one word in compose):
+326 trades +17.46%, dd 3.35% in the in-sample window, and 104 trades +4.90%,
+dd 2.32%, 4 stops out of sample. Per-trade edge is stable across both windows
+(+0.54% / +0.47%). Expect ~1.8 trades/day, and expect many quiet days while
+BTC is below its trend.
+
+Operational note: backtesting over 121 days inside the 768 MB bot container
+triggered the cgroup OOM killer and the container restarted (no open trades at
+the time). Long backtests now run in a one-off container with the bot stopped.
+
 ## Files
 
 | Path | What it is |
@@ -678,9 +732,11 @@ Operational findings from the audit, all fixed or recorded:
 | `user_data/strategies/NASOSv4Wide.py` | parent with the shallower 1.6% dip and the notification hook |
 | `user_data/strategies/NASOSv4Active.py` | 1.2% dip, hourly-high veto dropped |
 | `user_data/strategies/HamuFaster.py` | round one: dip depth and exit-speed variants |
-| `user_data/strategies/HamuFaster2.py` | round two: regime-gate variants (**HF2_ewoM2 is live**) |
+| `user_data/strategies/HamuFaster2.py` | round two: regime-gate variants (**HF2_ewo0 is live**) |
+| `user_data/strategies/R5Regime.py` | round five: BTC 1h EMA trend filter (`HF_btc50`, `HF_btc200`) |
 | `user_data/strategies/HamuBest.py` | round four: entry-depth and RSI variants |
 | `user_data/strategies/ASGOMom.py` | ported external 5m breakout candidate |
 | `user_data/backtest_all.json` | 20 pairs, 8 slots overlay |
 | `user_data/backtest_fast_exit.json` | deployed exit overlay |
 | `user_data/backtest_sl*.json` | stop-loss overlays for round four |
+| `user_data/bt_sl05.json`, `bt_sl08.json`, `bt_trail2.json`, `bt_trail3.json` | round five overlays (stop and trail variants) |
