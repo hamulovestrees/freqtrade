@@ -724,6 +724,112 @@ Operational note: backtesting over 121 days inside the 768 MB bot container
 triggered the cgroup OOM killer and the container restarted (no open trades at
 the time). Long backtests now run in a one-off container with the bot stopped.
 
+
+### Round six: where every loss came from, and whether any lever beats HF2_ewo0
+
+**Live dry-run, 2026-10-30 .. 2026-12-30, 159 closed trades (HF2_ewoM2), -81.30 USDT.**
+The bot is still dry run: `dry_run: true`, `exchange.key`/`secret` empty, API
+reports `runmode: dry_run`. The money is simulated.
+
+Loss breakdown of the 159 live trades:
+
+| Group | Trades | PnL USDT | Stops | Reading |
+|---|---|---|---|---|
+| by exit: trailing_stop_loss | 139 | +137.88 | 0 | avg +0.99, the engine of every win |
+| by exit: roi (+2%) | 5 | +10.38 | 0 | avg +2.08 |
+| by exit: stop_loss (-15%) | 15 | -229.55 | 15 | avg -15.30; one stop erases about 15 winners |
+| by hold: under 8h | 114 | +85.21 | 0 | winners finish in hours; median hold 93 min |
+| by hold: 8-24h | 13 | +12.72 | 0 | still fine |
+| by hold: over 24h | 32 | -179.21 | 13 | 10 stops were held 105-216h |
+| by market: BTC 1h < EMA50 at entry | 134 | -73.68 | 13 | 84% of entries bought into a falling market |
+| by market: BTC 1h > EMA50 at entry | 25 | -7.61 | 2 | also net negative in the loose-gate version |
+| by market: BTC 24h down >2% at entry | 95 | -47.03 | 9 | dip buys into a sell-off |
+| by hour: 15:00 UTC | 33 | -67.03 | 6 | US open sell-off cluster |
+| by hour: 21:00 UTC | 2 | -31.14 | 2 | two stops, both at 21:xx |
+| by hour: 22:00 UTC | 24 | -6.42 | 2 | |
+| by day: Thursday | 35 | -95.85 | 8 | 2026-11-05 was a Thursday |
+| by pair: worst 6 | 41 | -86.72 | 7 | BTC -22.87, INJ -17.11, BCH -13.22, SUI -13.21, XRP -10.70, SOL -9.61 |
+| by pair: best 3 | 30 | +30.48 | 0 | OP +14.06, AVAX +9.00, ADA +7.42 |
+
+Cause list, one line per loss group:
+
+1. **The -15% stop is the whole loss.** 15 stop-outs cost -229.55; without them
+   the account is +148 USDT. At +1.0% win / -15% loss the break-even win rate
+   is ~94-96% after fees; live delivered 90.6%. Fees are 31.73 USDT (0.2% of
+   stake per round trip), 20% of every +1% win.
+2. **Entries in a falling market.** 134 of 159 entries opened while BTC 1h was
+   below its EMA50 (-73.68, 13 stops). All 15 stops happened while BTC fell
+   3-16% during the trade. The loose EWO > -2 gate from round two allowed it.
+3. **No market exit.** Once BTC turned down, a losing dip stayed open until it
+   reached -15%, often for 4-9 days. Long holds over 24h made -179.21.
+4. **Correlated concentration.** At 2026-11-05 15:05-15:10 the bot filled all 8
+   slots at once (SOL, BTC, ETH, DOGE plus SUI earlier that hour). One drop
+   took the whole book: 7 of the 15 stops opened on Nov 4-8.
+5. **No single broken pair or hour.** Losses are spread over 12 pairs; the worst
+   pair is only -22.87. Hourly PnL is positive in 14 of 24 hours; the loss sits
+   in the 15:00 and 21:00-22:00 UTC pockets, which is when the market moved.
+
+#### Test plan (written before the runs)
+
+- Data: 20 pairs, 5m + 1h, Binance, refreshed to 2026-12-31 06:00.
+- In-sample (tuning): 2026-09-01 .. 2026-11-15.
+- Out-of-sample (holdout, never used to pick): 2026-11-15 .. 2026-12-31.
+- Full live-period check: 2026-10-30 .. 2026-12-31.
+- Control: HF2_ewo0, live config (roi 0.02, trail 0.002/0.01, stop -0.15,
+  8 slots, stake 100).
+- One change per run; keep a change only if it helps BOTH windows.
+- Pass mark: positive profit on the holdout AND on the full live period, max
+  drawdown clearly below the old 13.8%, at least 20 holdout trades.
+- Backtests in a one-off container with the bot stopped (768 MB bot container
+  OOMs on long runs).
+
+#### Single changes, one lever each
+
+| Variant | IS trades | IS profit | IS DD | OOS trades | OOS profit | OOS DD | Verdict |
+|---|---|---|---|---|---|---|---|
+| **HF2_ewo0 (control, live)** | **341** | **+18.71%** | **3.11%** | **87** | **+4.55%** | **2.33%** | **best** |
+| trail from +0.6% (`trail06`) | 382 | +14.11% | 3.43% | 93 | +4.03% | 1.50% | runner-up |
+| BTC 1h > EMA50 entry (`btc50`) | 215 | +14.95% | 2.75% | 38 | +2.38% | 1.52% | safer, less profit |
+| hold24 (time stop 24h, only if not in profit) | 366 | +18.08% | 2.63% | 89 | +1.74% | 3.01% | OOS hurts |
+| hold12 (time stop 12h) | 372 | +9.98% | 3.02% | 89 | +3.61% | 1.47% | IS loses |
+| stoploss -10% (`sl10`) | 363 | +17.46% | 4.51% | 90 | +4.21% | 2.35% | IS DD worse |
+| 4 slots (`slots4`) | 256 | +10.10% | 4.05% | 74 | +2.99% | 2.33% | worse both |
+| drop BTC pair (`nobtc`) | 342 | +18.80% | 3.01% | 84 | +4.37% | 2.33% | noise (equal) |
+| exit when BTC 1h < EMA50 (`btcexit`) | 574 | -4.01% | 8.65% | 139 | -2.41% | 3.49% | fee bleed, reject |
+| combos: btc50+exit | 221 | +3.05% | 4.66% | 39 | -0.41% | 1.79% | reject |
+| combos: btc50+trail06 | 244 | +12.06% | 2.49% | 40 | +1.43% | 1.52% | reject |
+| combos: btc50+hold24 | 221 | +9.23% | 2.42% | 39 | -0.40% | 2.08% | reject |
+
+Not tested as an edge change: stake size (scales profit and drawdown by the
+same factor) and the 15m timeframe (all indicators are tuned on 5m).
+
+**No new lever helps both windows.** Every variant that cuts drawdown also cuts
+profit, and every variant that survives out of sample loses in sample. That is
+the overfit trap the holdout exists to catch. The best version is the one
+already live: `HF2_ewo0`. No strategy change was deployed.
+
+#### Full live-period check (2026-10-30 .. 2026-12-31)
+
+| Variant | Trades | Profit | Max DD | Profit factor | Exits |
+|---|---|---|---|---|---|
+| **HF2_ewo0 (live, best)** | **106** | **+3.47%** (+34.70 USDT) | **3.08%** | **1.46** | 92 trail +92.53, 9 ROI +18.02, 5 stops -75.80 |
+| trail from +0.6% (runner-up) | 112 | +2.28% (+22.83) | 2.51% | 1.38 | 102 trail +71.47, 6 ROI +12.02, 4 stops -60.66 |
+| hold24 | 109 | +2.48% | 2.99% | 1.32 | |
+| btc50 | 44 | +1.45% | 2.85% | 1.48 | |
+
+The old live result was -8.21% with 13.8% drawdown. `HF2_ewo0` over the same
+two months is +3.47% with 3.08% drawdown and 5 stops instead of 15. It passed
+the pass mark; the runner-up (`trail06`) also passed it (positive and lower
+drawdown) but gives up a third of the return and was worse in sample, so it
+stays on the bench. Swapping to it is one overlay file
+(`user_data/bt_trail06.json`) plus a compose flag, not a code change.
+
+Backup before this round: `/opt/freqtrade/backups/live-20261231-r6/` (sqlite via
+sqlite3 backup API, config, compose, all strategies, log).
+
+Bot after this round: `HF2_ewo0` unchanged, container healthy, dry run, empty
+exchange keys, 0 open trades; 159 live trades and -81.2953 USDT untouched.
+
 ## Files
 
 | Path | What it is |
@@ -734,9 +840,11 @@ the time). Long backtests now run in a one-off container with the bot stopped.
 | `user_data/strategies/HamuFaster.py` | round one: dip depth and exit-speed variants |
 | `user_data/strategies/HamuFaster2.py` | round two: regime-gate variants (**HF2_ewo0 is live**) |
 | `user_data/strategies/R5Regime.py` | round five: BTC 1h EMA trend filter (`HF_btc50`, `HF_btc200`) |
+| `user_data/strategies/R6Exits.py` | round six: BTC entry/exit, time-stop and combo variants (`R6_*`) |
 | `user_data/strategies/HamuBest.py` | round four: entry-depth and RSI variants |
 | `user_data/strategies/ASGOMom.py` | ported external 5m breakout candidate |
 | `user_data/backtest_all.json` | 20 pairs, 8 slots overlay |
 | `user_data/backtest_fast_exit.json` | deployed exit overlay |
 | `user_data/backtest_sl*.json` | stop-loss overlays for round four |
 | `user_data/bt_sl05.json`, `bt_sl08.json`, `bt_trail2.json`, `bt_trail3.json` | round five overlays (stop and trail variants) |
+| `user_data/bt_sl10.json`, `bt_slots4.json`, `bt_trail06.json`, `bt_nobtc.json` | round six overlays (stop, slots, trail, pair-list variants) |
