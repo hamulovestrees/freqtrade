@@ -830,6 +830,142 @@ sqlite3 backup API, config, compose, all strategies, log).
 Bot after this round: `HF2_ewo0` unchanged, container healthy, dry run, empty
 exchange keys, 0 open trades; 159 live trades and -81.2953 USDT untouched.
 
+### Round seven: three years of data, and the time stop that beats the live setup
+
+The job was to find a version that makes more money than `HF2_ewo0` with
+similar or lower drawdown, proven on data the tuning never saw. The short
+answer: `R7_hold8` (close a losing trade after 8h) beats `HF2_ewo0` on the
+2026-10-30..2026-12-30 live window (+5.49% vs +3.48%, drawdown 1.45% vs
+3.09%, 1 stop vs 5), but no version tested was positive in every window.
+2025 and 2026 Q1 are losing quarters for every variant, including the old one.
+
+**Data.** 20 pairs, 5m and 1h, Binance candles from data.binance.vision,
+2024-01-01 .. 2026-12-30: 315,360 5m candles and 26,280 1h candles per pair,
+all 20 pairs with full history (no pair dropped). Twelve more pairs were
+pulled for the 32-pair test. Backtests ran in a separate cloud sandbox, not on
+the VM; the live bot stayed up. The sandbox cannot reach api.binance.com
+(HTTP 451), so exchange metadata came from Gate.io with the same Binance
+candles and fee 0.1%/side. The control reproduced the VM's own result on the
+live window: 106 trades, +3.48%, drawdown 3.09% (VM: 106 trades, +3.47%,
+drawdown 3.08%).
+
+**Test rules.** Pick changes on 2024-2025 only (2024 bull, 2025 chop). Then
+run the pick on 2026 Q1, Q2, Q3, Q4, which tuning never saw, and on the live
+window 2026-10-30..2026-12-30. One lever per single run; combinations after.
+Pass mark: positive in every out-of-sample window, drawdown under the old
+13.8%, enough trades per window, and better than `HF2_ewo0` on the live window.
+
+**What the longer data showed about the old strategy.** `HF2_ewo0` is a
+regime strategy: it makes money in bulls and bleeds in chop.
+
+| Window | Trades | Profit | Max DD | Stops |
+|---|---|---|---|---|
+| 2024 H1 | 703 | +17.5% | 8.3% | 38 |
+| 2024 H2 | 916 | +56.2% | 5.6% | 27 |
+| 2025 H1 | 553 | -38.6% | 41.0% | 60 |
+| 2025 H2 | 409 | -7.8% | 16.1% | 30 |
+| 2026 Q1 | 133 | -15.7% | 17.2% | 19 |
+| 2026 Q2 | 234 | +2.8% | 8.2% | 14 |
+| 2026 Q3 | 330 | +26.5% | 2.9% | 5 |
+| 2026 Q4 | 196 | +4.3% | 3.7% | 10 |
+| Live 10-30..12-30 | 106 | +3.5% | 3.1% | 5 |
+
+The tail is the whole result: a +1% win against a -15% stop needs a 94-96%
+win rate. 2024 gave 96%, 2025 gave 90%, and 2025 lost 46%.
+
+**Single changes, 2025 (design window).** Profit / max DD (trades):
+
+| Variant | 2025 H1 | 2025 H2 |
+|---|---|---|
+| HF2_ewo0 (control) | -38.6% / 41.0% (553) | -7.8% / 16.1% (409) |
+| trail from +1.5% (`t15`) | -42.8% / 45.7% (452) | -16.7% / 26.3% (426) |
+| trail from +2.0% (`t20`) | -50.2% / 53.2% (371) | -27.9% / 37.4% (379) |
+| entry only if pair 1h > EMA50 | -40.2% / 40.9% (471) | -21.1% / 27.8% (346) |
+| entry only if pair 1h > EMA200 | -39.4% / 40.2% (410) | -17.0% / 24.3% (300) |
+| entry only if BTC 1h > EMA200 | -35.9% / 36.6% (412) | -4.1% / 15.2% (233) |
+| time stop 8h (`R7_hold8`) | -3.2% / 13.3% (660) | -25.7% / 29.3% (530) |
+| time stop 12h | -12.0% / 18.7% (654) | -24.0% / 27.8% (526) |
+| block 15:00 UTC hour | -36.8% / 41.6% (515) | -0.8% / 13.1% (447) |
+| cap 2 new entries per hour | -6.7% / 10.3% (353) | -8.9% / 13.7% (255) |
+| cap 4 new entries per day | -22.1% / 23.3% (259) | -17.7% / 20.6% (232) |
+| ATR stop (20x 5m ATR, 3-15%) | -33.6% / 35.3% (576) | -26.7% / 32.9% (490) |
+| rsi_fast < 25 | -41.1% / 42.5% (533) | -18.3% / 25.9% (457) |
+| 32 pairs instead of 20 | -39.2% / 40.3% (719) | -6.0% / 23.4% (848) |
+
+Higher targets, trend filters, deeper oversold and 32 pairs all fail in 2025.
+The two levers that cut the tail are the 8h time stop (stops go to zero or
+near zero) and the 2-per-hour entry cap (cuts clustered fills). Blocking only
+the 15:00 UTC hour helped in 2026 Q4 in round six but was not a stable fix:
+2025 H1 is still -36.8%. The BTC 24h-drop filter (-1% / -2%) also failed
+(2025 H1 -36.3%, H2 -26.9%), so it was dropped.
+
+**Combinations, 2025 and the 2026 probes.** Profit / max DD (trades):
+
+| Variant | 2025 H1 | 2025 H2 | 2026 Q1 | 2026 Q4 |
+|---|---|---|---|---|
+| cap 2/h + time stop 8h | -0.5% / 4.2% (362) | -13.8% / 15.5% (261) | - | - |
+| cap 2/h + BTC EMA200 | -5.3% / 7.9% (233) | -3.0% / 8.8% (132) | -15.9% / 16.8% (46) | +0.0% / 2.9% (33) |
+| cap 2/h + block 15:00 | -8.2% / 11.8% (322) | -0.8% / 6.9% (237) | -11.3% / 12.1% (88) | -3.7% / 6.1% (91) |
+| cap 2/h + 8h + BTC EMA200 | -2.2% / 5.4% (238) | -3.8% / 5.3% (133) | -6.0% / 6.8% (51) | -1.7% / 2.2% (34) |
+| cap 2/h + 8h + block 15:00 | +0.9% / 3.1% (331) | -8.4% / 10.3% (242) | - | - |
+| cap 2/h + BTC EMA200 + block | -5.9% / 8.7% (211) | -0.9% / 6.3% (121) | -16.2% / 16.8% (44) | -0.2% / 2.9% (31) |
+| cap 2/h + all three | -0.4% / 4.2% (216) | -2.5% / 4.3% (121) | -6.2% / 6.8% (49) | -1.9% / 2.4% (32) |
+| cap 1/h | -3.7% / 7.6% (246) | -1.7% / 7.9% (176) | -3.2% / 4.0% (71) | -4.9% / 6.7% (79) |
+| cap 1/h + time stop 8h | +1.0% / 3.8% (253) | -6.9% / 8.2% (180) | -1.5% / 3.2% (76) | -1.2% / 2.2% (81) |
+| hold 4h | -12.9% / 18.0% (670) | -17.1% / 22.6% (545) | - | - |
+
+The combinations that make 2025 almost flat (caps, filters) then lose money
+in 2026: they cut too many good trades, and 33-91 trades is too few. This is
+the overfit trap in reverse: a 2025 fix that does not survive 2026.
+
+**Chosen: `R7_hold8`.** `HF2_ewo0` plus one rule in `custom_exit`: if a trade
+is still not in profit after 8 hours, close it. Nothing else changes.
+
+| Window | Trades | `R7_hold8` profit / DD | `HF2_ewo0` profit / DD |
+|---|---|---|---|
+| 2024 H1 | 769 | +15.2% / 8.7% | +17.5% / 8.3% |
+| 2024 H2 | 1042 | +38.5% / 4.5% | +56.2% / 5.6% |
+| 2025 H1 | 660 | -3.2% / 13.3% | -38.6% / 41.0% |
+| 2025 H2 | 530 | -25.7% / 29.3% | -7.8% / 16.1% |
+| 2026 Q1 (OOS) | 155 | -2.6% / 4.6% | -15.7% / 17.2% |
+| 2026 Q2 (OOS) | 263 | +4.0% / 2.9% | +2.8% / 8.2% |
+| 2026 Q3 (OOS) | 363 | +11.5% / 2.4% | +26.5% / 2.9% |
+| 2026 Q4 (OOS) | 209 | +2.7% / 5.6% | +4.3% / 3.7% |
+| **Live 10-30..12-30** | **109** | **+5.49% / 1.45%** | **+3.48% / 3.09%** |
+
+Live details: `R7_hold8` 109 trades, +54.87 USDT, profit factor 2.17, win rate
+85.3%, 1 stop (vs 5), average hold 1h55 (vs 9h34). It passes the live-period
+mark: more profit, less than half the drawdown, more trades. 2026 total is
++15.6% vs +18.9% for `HF2_ewo0`, but the worst quarter drawdown is 5.6% vs
+17.2% and stops fall from 48 to 1.
+
+**Honest limits.**
+- 2026 Q1 is still negative (-2.6%). No version tested turned Q1 positive.
+  2025 is still negative as a year (-28.9% vs -46.4%), and 2025 H2 is worse
+  than `HF2_ewo0` (-25.7% vs -7.8%, drawdown 29.3% vs 16.1%). The 8h stop
+  trades the 2024 bull upside and some 2025 H2 profit for a much smaller tail.
+- A positive result in one period is not a win. `R7_hold8` is chosen because
+  it is better on the unseen live window and on 2026 risk, not because it wins
+  every window. If the target is strictly "positive in every quarter", none of
+  the tested versions qualifies and the honest answer is that this dip-buying
+  family has no edge in chop/bear quarters.
+- Runner-up: `HF2_ewo0` (the old live version) stays the second-best complete
+  result. On the live window only, `R7_hold10` (+5.38%, DD 1.45%) and
+  `R7_hold6` (+5.00%, DD 1.45%) were close, and `R7_hold8 + trail from +1.5%`
+  gave +5.50% / 1.46%; they were not run across all windows, so they are not
+  picks.
+- Fees and fills: entries are already limit orders in the live config. At
+  Binance VIP0 both maker and taker cost 0.1%, so a maker-only entry saves no
+  fee and risks missing the fill; not changed. Shorts are not possible on the
+  spot account, so a falling-market short entry was not tested. Backtests fill
+  at candle prices; live limit exits can be worse.
+- Stake size is pure scaling and was not tuned. More pairs (32) lost in 2025.
+
+Backup before this round: `/opt/freqtrade/backups/live-20261231-r7/` (sqlite
+backup, config, compose, strategies, log). After deploy the VM runs
+`R7_hold8`, dry run, empty exchange keys, 0 open trades; the 159 live trades
+and -81.2953 USDT are untouched.
+
 ## Files
 
 | Path | What it is |
@@ -841,6 +977,7 @@ exchange keys, 0 open trades; 159 live trades and -81.2953 USDT untouched.
 | `user_data/strategies/HamuFaster2.py` | round two: regime-gate variants (**HF2_ewo0 is live**) |
 | `user_data/strategies/R5Regime.py` | round five: BTC 1h EMA trend filter (`HF_btc50`, `HF_btc200`) |
 | `user_data/strategies/R6Exits.py` | round six: BTC entry/exit, time-stop and combo variants (`R6_*`) |
+| `user_data/strategies/R7Alpha.py` | round seven: single levers and combos (`R7_*`, **`R7_hold8` is live**) |
 | `user_data/strategies/HamuBest.py` | round four: entry-depth and RSI variants |
 | `user_data/strategies/ASGOMom.py` | ported external 5m breakout candidate |
 | `user_data/backtest_all.json` | 20 pairs, 8 slots overlay |
@@ -848,3 +985,4 @@ exchange keys, 0 open trades; 159 live trades and -81.2953 USDT untouched.
 | `user_data/backtest_sl*.json` | stop-loss overlays for round four |
 | `user_data/bt_sl05.json`, `bt_sl08.json`, `bt_trail2.json`, `bt_trail3.json` | round five overlays (stop and trail variants) |
 | `user_data/bt_sl10.json`, `bt_slots4.json`, `bt_trail06.json`, `bt_nobtc.json` | round six overlays (stop, slots, trail, pair-list variants) |
+| `user_data/bt_r7_t15.json`, `bt_r7_t20.json`, `bt_r7_pairs32.json` | round seven overlays (higher trail targets, 32 pairs) |

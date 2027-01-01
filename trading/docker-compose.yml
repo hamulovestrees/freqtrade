@@ -69,21 +69,21 @@ services:
     # long `#` block there trips compose's command-line validation with
     # "invalid command line string". Comments belong above, never inside.
     #
-    # HF2_ewo0 is HF2_ewoM2 with the regime gate back at EWO > 0: it only buys a
-    # dip while the 5m EMA50 sits above the EMA200. The relaxed gate of round
-    # two (EWO > -2) bought dips in a falling market, and that is what lost the
-    # dry-run money: 159 live trades, 15 of them hit the -15% stop (Nov 2026:
-    # -115 USDT, fees 31.73 USDT). On the same exit, 20 pairs:
-    #   2026-09-01..2026-11-03  HF2_ewoM2 413 trades +17.96% dd 6.33%
-    #                           HF2_ewo0 326 trades +17.46% dd 3.35%
-    #   2026-11-03..2026-12-31  HF2_ewoM2 181 trades -5.24%  dd 13.14%
-    #                           HF2_ewo0 104 trades +4.90%  dd 2.32%
-    # A BTC 1h EMA filter (R5Regime.py) also came out positive out of sample
-    # (+1.45% / +2.24%) but with half as many trades as HF2_ewo0.
+    # R7_hold8 is HF2_ewo0 plus one exit rule: after 8 hours, close a trade
+    # that is not in profit. Entries, stoploss, ROI and trailing are unchanged.
+    # Round seven pulled three years of 5m/1h candles (2024-01..2026-12) and
+    # tested 13 single levers and 14 combinations. No version was positive in
+    # every window: 2025 and 2026 Q1 lost for all of them. R7_hold8 was the
+    # best risk trade-off on 2026 and on the live window (20 pairs, 8 slots):
+    #   2026 Q2 +3.99% dd 2.86%  Q3 +11.50% dd 2.41%  Q4 +2.71% dd 5.57%
+    #   2026-10-30..12-30 live: +5.49%, dd 1.45%, 1 stop (HF2_ewo0 +3.47%, dd
+    #   3.08%, 5 stops). Worst 2025 half: -25.7% dd 29.3% (HF2_ewo0 -7.8% dd
+    #   16.1%), 2024 total +53.7% (HF2_ewo0 +73.7%); it trades bull profit for
+    #   a much smaller tail loss.
     # Dry run only. Switching back is one word below.
     command: >
       trade
       --logfile /freqtrade/user_data/logs/freqtrade.log
       --db-url sqlite:////freqtrade/user_data/tradesv3.sqlite
       --config /freqtrade/user_data/config.json
-      --strategy HF2_ewo0
+      --strategy R7_hold8
